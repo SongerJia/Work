@@ -33,11 +33,11 @@
 ### 第一层：概念辨析【门槛题】
 
 **1. String 为什么设计成不可变？不可变靠哪几层手段保证？【P5】**
-- 高分回答：String 的**值一旦创建就不能被修改**，`substring`/`concat`/`replace`/`trim` 等看似"改"的方法全部返回**新对象**。保证手段是层层递进的：①类被 `final` 修饰，**不能被继承**，杜绝子类覆写方法改变行为；②承载字符的数组被 `private final` 修饰且**不对外暴露任何修改入口**，外部拿不到引用；③构造时对传入数组做**防御性拷贝**，避免外部持有原数组后改动内部状态；④`hashCode` 只做懒计算并缓存，不改动字符内容。因为不可变，所以能安全地被多线程共享、无需同步，能作为 `HashMap` 的 key（hash 恒定，见第 7、18 题），也让字符串常量池的复用成为可能（第 2 题）。边界：**"不可变"不等于"引用不可变"**——`String s = "a"; s = "b";` 改的是引用指向，不是对象内容；而数组字段的 `final` 只固定引用，理论上反射仍可强行改写内部数组，但那属于破坏语言契约的 hack，不算常规语义。反直觉点：**`final` 类不是为了性能，而是为了"语义不可破坏"**——只要允许继承，子类就能覆写 `length()`/`charAt()` 让一个"看起来是 String"的对象行为漂移，常量池缓存、hash 缓存、安全校验全都会失效；这和 JMM 指南里 `final` 字段的可见性语义是两条不同的 `final` 用法（见第 18 题）。
+- 高分回答：String 的**值一旦创建就不能被修改**，`substring`/`concat`/`replace`/`trim` 等看似"改"的方法通常返回**新对象**（没有发生变化时可能返回 this：JDK 8 的 `substring(0, len)`、`trim()` 无空白、`replace` 无匹配）。保证手段是层层递进的：①类被 `final` 修饰，**不能被继承**，杜绝子类覆写方法改变行为；②承载字符的数组被 `private final` 修饰且**不对外暴露任何修改入口**，外部拿不到引用；③构造时对传入数组做**防御性拷贝**，避免外部持有原数组后改动内部状态；④`hashCode` 只做懒计算并缓存，不改动字符内容。因为不可变，所以能安全地被多线程共享、无需同步，能作为 `HashMap` 的 key（hash 恒定，见第 7、18 题），也让字符串常量池的复用成为可能（第 2 题）。边界：**"不可变"不等于"引用不可变"**——`String s = "a"; s = "b";` 改的是引用指向，不是对象内容；而数组字段的 `final` 只固定引用，理论上反射仍可强行改写内部数组，但那属于破坏语言契约的 hack，不算常规语义。反直觉点：**`final` 类不是为了性能，而是为了"语义不可破坏"**——只要允许继承，子类就能覆写 `length()`/`charAt()` 让一个"看起来是 String"的对象行为漂移，常量池缓存、hash 缓存、安全校验全都会失效；这和 JMM 指南里 `final` 字段的可见性语义是两条不同的 `final` 用法（见第 18 题）。
 - 评分：❌ 只答"String 是 final 的" 3 / ⭕ 知不可变说不清四层手段 6 / ✅ 四层手段 + 三类收益 + 引用/对象边界 + final 类动机 10
 
 **2. 字符串常量池是什么？它在 JDK 各版本位于哪里？【P5】**
-- 高分回答：常量池是 JVM 为**字符串字面量**维护的一张全局去重表（HotSpot 里是 `StringTable`，本质是哈希表），目的是让 `"abc"` 这类相同字面量在内存中只有一份，从而省内存并让 `==` 比较字面量有意义。**位置演进**：**JDK 6 及以前在永久代（PermGen）**，容量受 `-XX:MaxPermSize` 限制且几乎不参与 GC，大量 `intern()` 极易 OOM；**JDK 7 把字符串常量池移到堆**，同时 `intern()` 行为改变（第 6 题）；**JDK 8 移除永久代、改元空间（Metaspace，使用本地内存）**，但字符串常量池**仍在堆里**，只有类的元数据进了元空间。因此"JDK 8 常量池在元空间"是常见错误答案。`StringTable` 桶数由 `-XX:StringTableSize` 控制（JDK 7 起默认 60013，新版本默认 65536），桶数固定、不会自动扩容，字面量极多时哈希冲突拉长查找链，可用 `-XX:+PrintStringTableStatistics` 观察。边界：常量池存的是**字面量对象/引用**，运行期 `new String()` 出来的对象默认不进池，除非显式 `intern()`。反直觉点：**常量池是"堆里的一张表"，不是"一块特殊的只读内存"**——JDK 7 之后池中的 String 对象同样受 GC 管理，长时间不用且无强引用时可以被回收，这直接改变了"intern 会不会内存泄漏"的答案。
+- 高分回答：常量池是 JVM 为**字符串字面量**维护的一张全局去重表（HotSpot 里是 `StringTable`，本质是哈希表），目的是让 `"abc"` 这类相同字面量在内存中只有一份，从而省内存并让 `==` 比较字面量有意义。**位置演进**：**JDK 6 及以前在永久代（PermGen）**，容量受 `-XX:MaxPermSize` 限制且几乎不参与 GC，大量 `intern()` 极易 OOM；**JDK 7 把字符串常量池移到堆**，同时 `intern()` 行为改变（第 6 题）；**JDK 8 移除永久代、改元空间（Metaspace，使用本地内存）**，但字符串常量池**仍在堆里**，只有类的元数据进了元空间。因此"JDK 8 常量池在元空间"是常见错误答案。`StringTable` 桶数由 `-XX:StringTableSize` 控制（JDK 6 及 7u40 之前默认 1009，JDK 7u40 起 60013，JDK 11 起 65536；实测 JDK 8=60013、JDK 11/17/21=65536），桶数固定、不会自动扩容，字面量极多时哈希冲突拉长查找链，可用 `-XX:+PrintStringTableStatistics` 观察。边界：常量池存的是**字面量对象/引用**，运行期 `new String()` 出来的对象默认不进池，除非显式 `intern()`。反直觉点：**常量池是"堆里的一张表"，不是"一块特殊的只读内存"**——JDK 7 之后池中的 String 对象同样受 GC 管理，长时间不用且无强引用时可以被回收，这直接改变了"intern 会不会内存泄漏"的答案。
 - 评分：❌ 答"在方法区/元空间"不知演进 3 / ⭕ 知在堆但说不清 JDK6/7/8 差异 6 / ✅ 三代位置 + StringTableSize + GC 语义 + 边界 10
 
 **3. `==` 与 `equals()` 在 String 上差在哪？为什么面试总爱问？【P5】**
@@ -55,7 +55,7 @@
 - 评分：❌ 只答"编译成 StringBuilder" 3 / ⭕ 知折叠说不清 JDK 9 改动 6 / ✅ 三情形 + JEP 280 + 字节码实测 + 循环陷阱 + 边界 10
 
 **6. `intern()` 做了什么？JDK 6 与 JDK 7+ 的行为差异为什么是经典题？【P6】**
-- 高分回答：`intern()` 是**把运行期字符串纳入常量池**的显式入口：池里已有等值字符串则返回池中引用；没有则把自己"放进池"并返回。**JDK 6 及以前**：常量池在永久代，`intern()` 会把**字符串内容复制一份**到永久代，返回的是永久代那份的引用，因此 `s.intern() == s` 恒为 false。**JDK 7 起**：常量池移到堆，无需复制，`intern()` 只在 `StringTable` 里**记录当前堆对象的引用**并返回自身，于是池中原无该串时 `s.intern() == s` 为 true。这道经典题由此而来：`String e = new String("c") + new String("d");` 运行时拼接出 `"cd"` 是新堆对象且**池中没有 "cd" 字面量**，接着 `e.intern()` 在 JDK 7+ 把 `e` 的引用登记进池，故 `e.intern() == "cd"` 与 `e == e.intern()` 都为 true；若把 `e.intern()` 换成先写 `String cd = "cd";`（字面量先入池），则 `e.intern()` 返回的是 `cd` 而非 `e`，`e == e.intern()` 变 false。实测（JDK 11）：`③b 池中原无 cd: e == e.intern() true e.intern() == "cd" true`。边界：`intern()` 是 native 方法且有哈希表查找与可能的锁开销；JDK 6 永久代不回收、JDK 7+ 池中对象受 GC 管理，所以"大量 intern 必然泄漏"已不成立，但**池桶数固定**仍是瓶颈（第 9 题）。反直觉点：**差异的根因不是 intern 的算法变了，而是"池在哪"变了**——池挪进堆后，复制变得多余，一次"记引用"就够了；顺着这条线能解释 PermGen OOM、Metaspace、GC 可达性一整串问题。
+- 高分回答：`intern()` 是**把运行期字符串纳入常量池**的显式入口：池里已有等值字符串则返回池中引用；没有则把自己"放进池"并返回。**JDK 6 及以前**：常量池在永久代，`intern()` 会把**字符串内容复制一份**到永久代，返回的是永久代那份的引用，因此**对 `new` / 运行期拼接产生的 s**，`s.intern() == s` 恒为 false；若 s 本身就是字面量（已在池中），`intern()` 返回自身、`==` 为 true。**JDK 7 起**：常量池移到堆，无需复制，`intern()` 只在 `StringTable` 里**记录当前堆对象的引用**并返回自身，于是池中原无该串时 `s.intern() == s` 为 true。这道经典题由此而来：`String e = new String("c") + new String("d");` 运行时拼接出 `"cd"` 是新堆对象且**池中没有 "cd" 字面量**，接着 `e.intern()` 在 JDK 7+ 把 `e` 的引用登记进池，故 `e.intern() == "cd"` 与 `e == e.intern()` 都为 true；若把 `e.intern()` 换成先写 `String cd = "cd";`（字面量先入池），则 `e.intern()` 返回的是 `cd` 而非 `e`，`e == e.intern()` 变 false。实测（JDK 11）：`③b 池中原无 cd: e == e.intern() true e.intern() == "cd" true`。边界：`intern()` 是 native 方法且有哈希表查找与可能的锁开销；JDK 6 永久代不回收、JDK 7+ 池中对象受 GC 管理，所以"大量 intern 必然泄漏"已不成立，但**池桶数固定**仍是瓶颈（第 9 题）。反直觉点：**差异的根因不是 intern 的算法变了，而是"池在哪"变了**——池挪进堆后，复制变得多余，一次"记引用"就够了；顺着这条线能解释 PermGen OOM、Metaspace、GC 可达性一整串问题。
 - 评分：❌ 只答"放进常量池" 3 / ⭕ 知有差异说不清复制 vs 记引用 6 / ✅ 两代行为 + 经典题推演 + 实测 + 开销/GC 边界 10
 
 **7. String 的 `hashCode()` 怎么算？为什么它适合做 HashMap 的 key？【P6】**
@@ -69,7 +69,7 @@
 - 评分：❌ 不知 JEP 254 3 / ⭕ 知 byte[] 说不清编码分派与收益 6 / ✅ JEP 编号 + Latin-1/UTF-16 + 透明性 + -XX 开关 + length 与字节数脱钩 10
 
 **9. 常量池的桶数、字符串去重与 GC 之间是什么关系？【P7】**
-- 高分回答：因为常量池查找、GC 期去重、对象回收分别作用在"哈希表结构 / 底层数组 / 可达性"三个不同层次，所以这三条机制常被混为一谈却互不替代：三条独立但常被混为一谈的机制。① **`StringTable` 桶数**：`-XX:StringTableSize` 固定桶数（JDK 7 起默认 60013，新版本 65536），不会自动扩容；字面量/intern 数量远超桶数时哈希链变长，`intern()` 与类加载时的字面量解析都会变慢，可用 `-XX:+PrintStringTableStatistics` 看桶使用与冲突。② **G1 字符串去重**：`-XX:+UseStringDeduplication`（JDK 8u20+，仅 G1）在 GC 时找出内容相同、**存活超过一定年龄**的 String，让它们共享同一个底层数组；去重的**是 value 数组不是 String 对象本身**，且是后台并发、有年龄门槛与开销，不是"所有相同字符串立刻合并"。③ **GC 可达性**：JDK 7 起池中 String 在堆里，无强引用即可被回收；JDK 6 永久代几乎不回收，那才是"intern 撑爆 PermGen"的年代。边界：常量池去重靠**字面量/intern**，G1 去重靠**内容比对**，两者互不替代；`intern()` 有哈希表操作成本，用 G1 去重替代滥用 intern 是常见生产优化。反直觉点：**"内容相同的两个 String 一定是同一对象"是错的**——运行期拼接、反序列化、`new String()` 都会造出内容相同但对象不同的实例，常量池与 G1 去重只是两条可选的收敛路径，都不能作为 `==` 的依据（第 3 题）。
+- 高分回答：因为常量池查找、GC 期去重、对象回收分别作用在"哈希表结构 / 底层数组 / 可达性"三个不同层次，所以这三条机制常被混为一谈却互不替代：三条独立但常被混为一谈的机制。① **`StringTable` 桶数**：`-XX:StringTableSize` 固定桶数（JDK 6 及 7u40 之前 1009，JDK 7u40 起 60013，JDK 11 起 65536；实测 JDK 8=60013、JDK 11/17/21=65536），不会自动扩容；字面量/intern 数量远超桶数时哈希链变长，`intern()` 与类加载时的字面量解析都会变慢，可用 `-XX:+PrintStringTableStatistics` 看桶使用与冲突。② **G1 字符串去重**：`-XX:+UseStringDeduplication`（JDK 8u20+，JDK 8 时为 G1 专属；JDK 21 下配 `-XX:+UseZGC` 也能正常启动、不被拒绝）在 GC 时找出内容相同、**存活超过一定年龄**的 String，让它们共享同一个底层数组；去重的**是 value 数组不是 String 对象本身**，且是后台并发、有年龄门槛与开销，不是"所有相同字符串立刻合并"。③ **GC 可达性**：JDK 7 起池中 String 在堆里，无强引用即可被回收；JDK 6 永久代几乎不回收，那才是"intern 撑爆 PermGen"的年代。边界：常量池去重靠**字面量/intern**，G1 去重靠**内容比对**，两者互不替代；`intern()` 有哈希表操作成本，用 G1 去重替代滥用 intern 是常见生产优化。反直觉点：**"内容相同的两个 String 一定是同一对象"是错的**——运行期拼接、反序列化、`new String()` 都会造出内容相同但对象不同的实例，常量池与 G1 去重只是两条可选的收敛路径，都不能作为 `==` 的依据（第 3 题）。
 - 评分：❌ 把三者混成"常量池去重" 3 / ⭕ 知 StringTableSize 说不清 G1 去重 6 / ✅ 三机制分列 + 默认桶数 + 年龄门槛 + GC 语义 + 边界 10
 
 **10. `length()`、`codePointCount()`、编码与 65535 限制分别在说什么？【P7】**
@@ -143,7 +143,7 @@ public class StringComprehensiveDemo {
 ```
 
   四问：① 折叠段为何 `==` 为 true 而 ② 段 `new` 出来的是 false？③b 段为什么 `e == e.intern()` 为 true、换成 JDK 6 会怎样？⑤ 段 `length=3` 但 `codePointCount=2` 说明什么？⑦ 段用两个不同的 `new String("key")` 存/取为什么还能命中？
-- 高分回答：实测输出（连跑 3 次稳定）：`① 折叠 == true equals=true`、`② new == 字面量 false equals=true intern == 字面量 true`、`③ 拼接 == 字面量 false intern == 字面量 true`、`③b 池中原无 cd: e == e.intern() true e.intern() == "cd" true`、`④ StringBuilder == 字面量 false equals=true`、`⑤ length=3 codePointCount=2`、`⑥ "ab".hashCode()=3105 手算=3105`、`⑦ 等值 key 命中=1`。① `"a"+"b"` 是编译期常量，直接折叠成 `"ab"` 写进常量池，字节码是 `ldc #2 // String ab`，`a` 与 `b` 都指向池中同一对象；② `new String("ab")` 无条件在堆上新建一个独立 String（池里已有 `"ab"`，所以本行只新建 1 个），引用必然不同，但内容相同故 `equals` 为 true、`intern()` 返回池中引用故 `intern == b` 为 true。③b `new String("c") + new String("d")` 是运行期拼接（JDK 11 字节码为 `invokedynamic ... makeConcatWithConstants`，实测可核），生成的新堆串 `"cd"` **不是字面量、池中原无此串**；JDK 7+ 的 `intern()` 只把 `e` 的引用登记进堆中的 `StringTable` 并返回自身，故 `e == e.intern()` 且之后 `"cd"` 字面量解析到的正是同一引用。**换成 JDK 6**：池在永久代，`intern()` 会复制一份内容到 PermGen 并返回那份引用，`e == e.intern()` 变 **false**（且 `"cd"` 指向永久代副本）。⑤ 说明 `length()` 数的是 **UTF-16 code unit**：emoji 😀 属补充平面，用 2 个 char 的代理对表示、却是 1 个 Unicode 码点；按 `charAt` 截断会劈开代理对，需 `codePoints()` / `codePointCount()`。⑦ `HashMap` 定位靠 `hash(key)` 与 `equals`，String 不可变 ⇒ hash 恒定、公式 `31*h+c` 只依赖内容（`"ab"` 为 3105），`equals` 逐字符比对；两个独立对象内容相同即命中，且 hash 被缓存，重复查表极快（与 #15 HashMap 第 3、14 题联动）。反直觉点：**这段代码里几乎每个 `==` 的结果都由"这个值是怎么来的"决定，而不是由"值是什么"决定**——字面量、折叠、new、运行期拼接、intern 五条路径给出五种身份，业务代码却只能看见值；这正是禁止用 `==` 比较字符串的工程依据。
+- 高分回答：实测输出（连跑 3 次稳定）：`① 折叠 == true equals=true`、`② new == 字面量 false equals=true intern == 字面量 true`、`③ 拼接 == 字面量 false intern == 字面量 true`、`③b 池中原无 cd: e == e.intern() true e.intern() == "cd" true`、`④ StringBuilder == 字面量 false equals=true`、`⑤ length=3 codePointCount=2`、`⑥ "ab".hashCode()=3105 手算=3105`、`⑦ 等值 key 命中=1`。① `"a"+"b"` 是编译期常量，直接折叠成 `"ab"` 写进常量池，字节码是 `ldc #2 // String ab`，`a` 与 `b` 都指向池中同一对象；② `new String("ab")` 无条件在堆上新建一个独立 String（池里已有 `"ab"`，所以本行只新建 1 个），引用必然不同，但内容相同故 `equals` 为 true、`intern()` 返回池中引用故 `intern == b` 为 true。③b `new String("c") + new String("d")` 是运行期拼接（JDK 11 字节码为 `invokedynamic ... makeConcatWithConstants`，实测可核），生成的新堆串 `"cd"` **不是字面量、池中原无此串**；JDK 7+ 的 `intern()` 只把 `e` 的引用登记进堆中的 `StringTable` 并返回自身，故 `e == e.intern()` 且之后 `"cd"` 字面量解析到的正是同一引用。**换成 JDK 6**（e 是运行期拼接产生的新堆串，符合复制路径）：池在永久代，`intern()` 会复制一份内容到 PermGen 并返回那份引用，`e == e.intern()` 变 **false**（且 `"cd"` 指向永久代副本）。⑤ 说明 `length()` 数的是 **UTF-16 code unit**：emoji 😀 属补充平面，用 2 个 char 的代理对表示、却是 1 个 Unicode 码点；按 `charAt` 截断会劈开代理对，需 `codePoints()` / `codePointCount()`。⑦ `HashMap` 定位靠 `hash(key)` 与 `equals`，String 不可变 ⇒ hash 恒定、公式 `31*h+c` 只依赖内容（`"ab"` 为 3105），`equals` 逐字符比对；两个独立对象内容相同即命中，且 hash 被缓存，重复查表极快（与 #15 HashMap 第 3、14 题联动）。反直觉点：**这段代码里几乎每个 `==` 的结果都由"这个值是怎么来的"决定，而不是由"值是什么"决定**——字面量、折叠、new、运行期拼接、intern 五条路径给出五种身份，业务代码却只能看见值；这正是禁止用 `==` 比较字符串的工程依据。
 - 评分：❌ 四问看不出 3 / ⭕ 答出 2~3 问 6 / ✅ 四问全对 + 实测输出 + 折叠/intern 两代差异 + UTF-16 + HashMap 契约 10
 
 **14.【综合场景题】日志/JSON/大文本处理里，String 有哪些会出事的用法？逐一给修复方式。【P7】**
@@ -153,7 +153,7 @@ public class StringComprehensiveDemo {
 ### 第五层：开放深潜【P7+ 区分度】
 
 **15. String 相关的 JDK 版本演进主线怎么串？哪些特性被撤回或废弃？【P7】**
-- 高分回答：按 **JEP / 版本** 串：JDK 1.0 `String` + `StringBuffer`；**JDK 5** 加 `StringBuilder`；**JDK 6u 系列** substring 共享数组时代（也是 PermGen 常量池时代）；**JDK 7** 常量池移入堆、`intern()` 改为记引用、`substring` 改复制、`StringTableSize` 默认 60013；**JDK 8** 移除 PermGen 改 Metaspace（常量池仍在堆）、`StringJoiner`/`String.join`/`Collectors.joining`、G1 字符串去重（8u20+）；**JDK 9（JEP 254）Compact Strings**（`byte[]` + 编码标识）、**（JEP 280）invokedynamic 字符串拼接**、`Map.of` 等不可变工厂配套；**JDK 11** `isBlank`/`lines`/`strip`/`repeat`/`indent` 等便利方法；**JDK 15（JEP 378）文本块正式**（13/14 预览）；**JDK 18（JEP 400）默认字符集 UTF-8**；**JDK 21（JEP 430）字符串模板预览，JDK 23 起撤回**（设计目标与社区反馈不匹配，不再提供）。边界：**撤回 ≠ 预览转正失败后仍可 `--enable-preview`**——字符串模板在 JDK 23+ 完全不可用，老教程里的 `STR."..."` 会直接编译失败；而文本块是正式特性，无需开关。反直觉点：**String 这个"从 JDK 1.0 就没变过的类"，在 JDK 7、9、18 各被改过一次底层存储/拼接/编码默认值**——三次都是"语义不变、实现大改"，所以靠背八股版本答案很容易过期；能按 JEP 编号讲清演进链，才是 P7+ 的持续学习能力证据。
+- 高分回答：按 **JEP / 版本** 串：JDK 1.0 `String` + `StringBuffer`；**JDK 5** 加 `StringBuilder`；**JDK 6u 系列** substring 共享数组时代（也是 PermGen 常量池时代）；**JDK 7** 常量池移入堆、`intern()` 改为记引用、`substring` 改复制、`StringTableSize` 默认 1009（7u40 起 60013，JDK 11 起 65536）；**JDK 8** 移除 PermGen 改 Metaspace（常量池仍在堆）、`StringJoiner`/`String.join`/`Collectors.joining`、G1 字符串去重（8u20+）；**JDK 9（JEP 254）Compact Strings**（`byte[]` + 编码标识）、**（JEP 280）invokedynamic 字符串拼接**、`Map.of` 等不可变工厂配套；**JDK 11** `isBlank` / `lines` / `strip` / `repeat`；**JDK 12** `indent` / `transform`；**JDK 15** `formatted` / `stripIndent` / `translateEscapes`（配合文本块）；**JDK 15（JEP 378）文本块正式**（13/14 预览）；**JDK 18（JEP 400）默认字符集 UTF-8**；**JDK 21（JEP 430）字符串模板预览，JDK 23 起撤回**（设计目标与社区反馈不匹配，不再提供）。边界：**撤回 ≠ 预览转正失败后仍可 `--enable-preview`**——字符串模板在 JDK 23+ 完全不可用，老教程里的 `STR."..."` 会直接编译失败；而文本块是正式特性，无需开关。反直觉点：**String 这个"从 JDK 1.0 就没变过的类"，在 JDK 7、9、18 各被改过一次底层存储/拼接/编码默认值**——三次都是"语义不变、实现大改"，所以靠背八股版本答案很容易过期；能按 JEP 编号讲清演进链，才是 P7+ 的持续学习能力证据。
 - 评分：❌ 只答"JDK 9 改了 byte[]" 3 / ⭕ 知两三个版本说不清撤回 6 / ✅ 完整版本链 + JEP 编号 + 文本块/模板状态 + 语义不变实现大改 10
 
 **16. 文本块、字符串模板与原始字符串的边界在哪？为什么模板会被撤回？【P7】**
@@ -216,14 +216,18 @@ public class StringComprehensiveDemo {
 | length()*2 就是内存占用 | ❌ JDK 9 后与字节数脱钩，Latin-1 串约省一半 |
 | substring 仍共享大数组 | ❌ JDK 6 及以前用 offset/count 共享致泄漏，JDK 7 起复制新数组，substring 从 O(1) 变 O(n) |
 | StringBuffer 比 StringBuilder 更该用 | ❌ StringBuffer 仅方法级 synchronized，局部拼接默认 StringBuilder（JDK 5）并预分配容量 |
-| StringTableSize 会自动扩容 | ❌ 桶数固定（JDK 7 起默认 60013，新版本 65536），过多字面量/intern 使哈希链变长 |
-| G1 去重合并 String 对象 | ❌ -XX:+UseStringDeduplication 去重的是底层 value 数组，有存活年龄门槛，仅 G1；与常量池去重互不替代 |
+| StringTableSize 会自动扩容 | ❌ 桶数固定（JDK 6 及 7u40 之前 1009，7u40 起 60013，JDK 11 起 65536），过多字面量/intern 使哈希链变长 |
+| G1 去重合并 String 对象 | ❌ -XX:+UseStringDeduplication 去重的是底层 value 数组，有存活年龄门槛，JDK 8 时为 G1 专属（JDK 21 起 ZGC 也可启用）；与常量池去重互不替代 |
 | intern() 可当业务去重缓存 | ❌ 有哈希表开销、桶数固定、生命周期受 StringTable 根影响；海量重复值宜字典化或 G1 去重 |
 | 文本块就是字符串模板 | ❌ 文本块 JEP 378（JDK 15 正式）只管多行排版不做插值；字符串模板 JEP 430 在 JDK 23 撤回 |
 | STR."..." 还能用 --enable-preview 打开 | ❌ 字符串模板已撤回，JDK 23+ 完全不可用；插值改用 formatted / 文本块 / 模板引擎 |
 | 密码用 String 更安全 | ❌ 不可变、无法擦除、可能进常量池或堆转储，敏感值宜用 char[] 并及时填充 |
 | synchronized("lock") 没问题 | ❌ 字面量常量池全局共享，不同代码可能锁同一对象造成意外竞争甚至死锁；应私有 final Object |
 | 不可变对象天然线程安全靠同步 | ❌ 靠"无写状态"+ JMM final 字段重排序规则（且 this 未逸出），无需 volatile/synchronized |
+| substring/concat/replace/trim 一定返回新对象 | ❌ 无变化时可能返回 this（JDK 8 的 substring(0,len)、trim 无空白、replace 无匹配），不影响不可变语义 |
+| JDK 11 就加了 indent | ❌ indent / transform 是 JDK 12；JDK 11 只有 isBlank / lines / strip / repeat，formatted / stripIndent / translateEscapes 是 JDK 15 |
+| JDK 6 下 s.intern() == s 恒为 false | ❌ 仅对 new / 运行期拼接产生的 s 成立（内容复制到 PermGen）；s 本身是字面量时返回自身、== 为 true |
+| 字符串去重永远只能用 G1 | ❌ -XX:+UseStringDeduplication 在 JDK 8 时为 G1 专属；JDK 21 下配 -XX:+UseZGC 也能正常启用 |
 
 ---
 

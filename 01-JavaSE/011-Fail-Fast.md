@@ -186,8 +186,8 @@ public class FailFastDemo {
 ### 第五层：开放深潜【P7+ 区分度】
 
 **12. fail-fast 真的能保证"结构一被改就立刻抛异常"吗？GC 的 fast-fail 呢？【P7】**
-- 高分回答：因为**检测只在检查点、版本号非 volatile、且"检查-再行动"是复合操作**，所以答案是**不能保证**：并发修改完全可能漏检而不抛（实测 `② 删倒数第二个未抛异常` 是单线程版的同构证据）。官方明确：**CME 只应用于检测 bug，不可作为程序逻辑的正确性依赖**。要区分一个易混点：HotSpot 曾有个 **`-XX:+FailFastConcurrentScavenge`**（G1 并发标记/疏散发生并发失败时的"快速失败"处理，用于回退到全停回收路径）以及更广义的 **fast-fail** 机制，与集合的 **fail-fast** 是**完全不同的概念**——前者是 **GC 并发失败的处理策略**，后者是**集合迭代的检测策略**，名字像、层次完全不同（与 #29 GC 算法 / #35 ZGC 的并发失败回退联动）。边界：GC 侧那些 `-XX` 选项随版本变化（G1 演化中多次调整/移除），不要写成稳定语义；`ConcurrentModificationException` 是 `RuntimeException`，`ExceptionInInitializerError`/`LinkageError` 是 `Error` 族，归因链见 #31 第 14 题。反直觉点：**"fail-fast"和"fast-fail"只差一个连字符与词序，却分属集合库与 GC 运行时两个世界**——面试官用这一对词最能照出"背过八股"还是"读过 Javadoc 与 VM 选项"；答混了，前面讲得再细也会被当场降级。
-- 评分：❌ 以为必然检出、或把 GC fast-fail 与集合 fail-fast 混为一谈 2 / ⭕ 知尽力而为、说不清非确定性成因 5 / ✅ 三重成因 + 官方定性 + 两段实测引用 + 概念分层 + VM 选项版本边界 10
+- 高分回答：因为**检测只在检查点、版本号非 volatile、且"检查-再行动"是复合操作**，所以答案是**不能保证**：并发修改完全可能漏检而不抛（实测 `② 删倒数第二个未抛异常` 是单线程版的同构证据）。官方明确：**CME 只应用于检测 bug，不可作为程序逻辑的正确性依赖**。要区分一个易混点：**GC 侧的并发失败回退策略**（如 CMS 的 `concurrent mode failure` 回退到老年代 STW 收集、G1 并发标记失败时回退到 STW 回收路径）以及更广义的 **fast-fail** 机制，与集合的 **fail-fast** 是**完全不同的概念**——前者是 **GC 并发失败的处理策略**，后者是**集合迭代的检测策略**，名字像、层次完全不同（与 #29 GC 算法 / #35 ZGC 的并发失败回退联动）。边界：GC 侧具体 `-XX` 选项随版本变化（G1 演化中多次调整/移除），这里**只讲概念、不点具体选项名**，更不要把某个选项名写成稳定语义；`ConcurrentModificationException` 是 `RuntimeException`，`ExceptionInInitializerError`/`LinkageError` 是 `Error` 族，归因链见 #31 第 14 题。反直觉点：**"fail-fast"和"fast-fail"只差一个连字符与词序，却分属集合库与 GC 运行时两个世界**——面试官用这一对词最能照出"背过八股"还是"分得清集合检测策略与 GC 并发失败回退"；答混了，前面讲得再细也会被当场降级。
+- 评分：❌ 以为必然检出、或把 GC fast-fail 与集合 fail-fast 混为一谈 2 / ⭕ 知尽力而为、说不清非确定性成因 5 / ✅ 三重成因 + 官方定性 + 两段实测引用 + 概念分层 + GC 概念/集合选项边界 10
 
 **13. 如果让你设计一个"并发安全的迭代"，会怎么在"一致性 / 性能 / 复杂度"之间取舍？【P7】**
 - 高分回答：因为**没有银弹、一致性越强代价越大**，所以按需求分四档语义：① **强一致快照**——迭代期间完全不受修改影响（`CopyOnWrite` 的快照，实测 `⑦`），读多写极少、可容忍写时全量拷贝开销时最佳；② **弱一致**——允许迭代与修改并发、可能看到部分更新、绝不抛异常（`ConcurrentHashMap`，实测 `⑧`），高吞吐并发场景首选；③ **fail-fast**——不提供一致性，只做 debug 期快速报错，适合单线程或调试；④ **外部加锁强一致**——用锁把"遍历+修改"变成临界区，一致性最强但并发度最低，仅小数据量或强一致刚需时用。核心权衡：**一致性越强，要么牺牲写性能（拷贝/锁），要么牺牲并发度**；工程上优先弱一致，把强一致留给真正需要的窄场景。边界：四档的 happens-before 依据不同——锁走监视器锁规则、COW/CHM 走 volatile + CAS（与 #30 JMM、#22 AQS、#16 CHM 联动）；`Collections.synchronizedList` 属第④档但迭代仍要手动同步，是常见误用点。反直觉点：**"强一致"通常是四档里最不该默认选的那档**——它把并发度压到 1 或把写放大到 O(n)；能主动说"先接受弱一致、再论证哪里真的需要强一致"，比列举四种方案更接近架构判断。
@@ -261,7 +261,7 @@ public class FailFastDemo {
 | 弱一致 = JMM 放松了 | ❌ 相反，靠 volatile/CAS 建立 happens-before；fail-fast 才是连 volatile 都没有的那个 |
 | 遍历删除只能靠 fail-fast | ❌ 安全写法：iterator.remove / removeIf / 倒序下标（仅 ArrayList）/ 收集后 removeAll |
 | 多线程加把锁保护普通 ArrayList 就行 | ❌ 易遗漏、易死锁、并发度 1；应换并发容器并接受弱一致 |
-| 集合 fail-fast = GC fast-fail | ❌ 完全不同：后者是并发扫描 -XX 选项（如 G1 FailFastConcurrentScavenge），属 GC 并发失败回退策略 |
+| 集合 fail-fast = GC fast-fail | ❌ 完全不同：后者是 GC 并发失败回退策略（如 CMS concurrent mode failure、G1 并发标记失败回退 STW），不是集合迭代器检测机制；GC 侧只讲概念、不点具体 -XX 选项名 |
 | fail-fast 能 100% 检出并发修改 | ❌ 官方明确 CME 只用于检测 bug，不可作为正确性依赖 |
 | ExceptionInInitializerError 也是 CME 一类 | ❌ CME 是 RuntimeException；EIIE/LinkageError 属 Error 族，归因链不同 |
 | JDK 8 的 removeIf 修好了 modCount | ❌ 修的是调用方写法（把安全迭代封进 API），机制未变；modCount 自 JDK 1.2 起无语义重写 |
